@@ -69,6 +69,8 @@ done
 # Clear any failed/ghost unit records for old ntppool-monitor
 systemctl reset-failed 'ntppool-monitor@*' 2>/dev/null || true
 
-# Reload systemd and restart services
+# Reload systemd and restart the instances that are running. try-restart
+# leaves stopped instances alone, and with no matching units (a fresh
+# install) it does nothing and exits 0.
 systemctl daemon-reload
-systemctl restart 'ntppool-agent@*'
+systemctl try-restart 'ntppool-agent@*'

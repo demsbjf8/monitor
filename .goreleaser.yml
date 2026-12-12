@@ -78,7 +78,7 @@ archives:
 checksum:
   name_template: "checksums.txt"
 snapshot:
-  version_template: '{{ .Tag }}{{ if index .Env "CI_PIPELINE_NUMBER" }}-{{ .Env.CI_PIPELINE_NUMBER }}{{ else }}-next{{ end }}'
+  version_template: '{{ incpatch .Version }}-pre{{ if index .Env "CI_PIPELINE_NUMBER" }}{{ .Env.CI_PIPELINE_NUMBER }}{{ else }}0{{ end }}'
 changelog:
   sort: asc
   filters:
@@ -151,3 +151,5 @@ nfpms:
     scripts:
       preinstall: scripts/preinstall.sh
       postinstall: scripts/postinstall.sh
+      preremove: scripts/preremove.sh
+      postremove: scripts/postremove.sh
