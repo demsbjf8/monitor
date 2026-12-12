@@ -1,5 +1,12 @@
 # NTP Pool Monitor Changes
 
+## v4.3.4
+
+### Agent
+- Fix: on systemd, package upgrades restart only running agents. Stopped agents stay stopped.
+- Fix: removing the package stops and disables all `ntppool-agent@` instances on systemd.
+- Fix: apt, dnf and apk now recognize snapshot packages as newer than the previous release and older than the next one.
+
 ## v4.3.3
 
 ### Agent
