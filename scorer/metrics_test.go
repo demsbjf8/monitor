@@ -3,12 +3,55 @@ package scorer
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.ntppool.org/common/metricsserver"
 )
+
+func TestScorerCounterExposition(t *testing.T) {
+	server := metricsserver.New()
+	r, err := New(slog.Default(), nil, server.Registry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.m.processed.WithLabelValues("recentmedian").Add(49)
+	r.m.runs.Add(3)
+	r.m.errcount.Inc()
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Accept", "application/openmetrics-text; version=1.0.0")
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("scrape returned HTTP %d", recorder.Code)
+	}
+	if contentType := recorder.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/openmetrics-text;") {
+		t.Fatalf("scrape returned Content-Type %q, want OpenMetrics", contentType)
+	}
+
+	body := "\n" + recorder.Body.String()
+	for _, line := range []string{
+		"# TYPE scorer_log_scores_processed counter",
+		`scorer_log_scores_processed_total{scorer="recentmedian"} 49.0`,
+		`scorer_processed_count{scorer="recentmedian"} 49.0`,
+		"# TYPE scorer_run_invocations counter",
+		"scorer_run_invocations_total 3.0",
+		"scorer_runs 3.0",
+		"# TYPE scorer_processing_errors counter",
+		"scorer_processing_errors_total 1.0",
+		"scorer_errors 1.0",
+	} {
+		if !strings.Contains(body, "\n"+line+"\n") {
+			t.Errorf("missing metrics line %q", line)
+		}
+	}
+}
 
 func TestMetricsInitialization(t *testing.T) {
 	dbURL := os.Getenv("TEST_DATABASE_URL")

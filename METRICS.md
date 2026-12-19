@@ -222,15 +222,22 @@ default 9000). It serves `scorer_build_info` (a gauge set to 1 with
 the same [database pool metrics](#database-pool)
 as `monitor-api`. The scorer's own instruments are in [runner.go](scorer/runner.go).
 
+Use the `_total` series below in new queries. The exporter also emits
+`scorer_runs`, `scorer_processed_count`, and `scorer_errors` for existing
+queries. Each legacy name shares the underlying counter and labels with
+its typed name. A scrape reads the two names separately, so an increment
+between reads can produce different values. OpenMetrics reports the legacy
+names as `unknown`. Select one name per counter when aggregating.
+
 ### Throughput
 
-#### `scorer_runs`
+#### `scorer_run_invocations_total`
 **Type**: Counter
 **Labels**: none
 
 Number of times `Run()` has been invoked (one increment per scheduler tick, not per scorer).
 
-#### `scorer_processed_count`
+#### `scorer_log_scores_processed_total`
 **Type**: Counter
 **Labels**: `scorer`
 
@@ -307,7 +314,7 @@ the scorer had no recent samples to use. `stale_entry` covers other score
 errors on input rows more than three hours old. Both let the batch
 continue.
 
-#### `scorer_errors`
+#### `scorer_processing_errors_total`
 **Type**: Counter
 **Labels**: none
 
@@ -351,7 +358,7 @@ Per-operation count of individual SQL writes. Operation values:
 
 **Processing rate per scorer:**
 ```promql
-rate(scorer_processed_count[5m])
+rate(scorer_log_scores_processed_total[5m])
 ```
 
 **Lag of processed data behind real time:**

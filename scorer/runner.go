@@ -50,6 +50,38 @@ type metrics struct {
 	lastBatchTs        *prometheus.GaugeVec
 }
 
+// counterWithAlias exports the same counter under its legacy series name.
+type counterWithAlias struct {
+	counter prometheus.Collector
+	alias   *prometheus.Desc
+}
+
+func (c counterWithAlias) Describe(out chan<- *prometheus.Desc) {
+	c.counter.Describe(out)
+	out <- c.alias
+}
+
+func (c counterWithAlias) Collect(out chan<- prometheus.Metric) {
+	metrics := make(chan prometheus.Metric)
+	go func() {
+		defer close(metrics)
+		c.counter.Collect(metrics)
+	}()
+	for m := range metrics {
+		out <- m
+		out <- aliasedMetric{Metric: m, desc: c.alias}
+	}
+}
+
+type aliasedMetric struct {
+	prometheus.Metric
+	desc *prometheus.Desc
+}
+
+func (m aliasedMetric) Desc() *prometheus.Desc {
+	return m.desc
+}
+
 type runner struct {
 	dbconn   *pgxpool.Pool
 	log      *slog.Logger
@@ -79,7 +111,7 @@ func New(log *slog.Logger, dbconn *pgxpool.Pool, prom prometheus.Registerer) (*r
 
 	met := &metrics{
 		processed: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "scorer_processed_count",
+			Name: "scorer_log_scores_processed_total",
 			Help: "log_scores processed",
 		}, []string{"scorer"}),
 		skipped: prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -91,11 +123,11 @@ func New(log *slog.Logger, dbconn *pgxpool.Pool, prom prometheus.Registerer) (*r
 			Help: "Scorer.Score errors that were logged and skipped instead of failing the batch, by reason",
 		}, []string{"scorer", "reason"}),
 		errcount: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "scorer_errors",
+			Name: "scorer_processing_errors_total",
 			Help: "scorer errors",
 		}),
 		runs: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "scorer_runs",
+			Name: "scorer_run_invocations_total",
 			Help: "scorer batches executed",
 		}),
 		batchTime: prometheus.NewHistogramVec(prometheus.HistogramOpts{
@@ -130,11 +162,22 @@ func New(log *slog.Logger, dbconn *pgxpool.Pool, prom prometheus.Registerer) (*r
 		}, []string{"scorer"}),
 	}
 
-	prom.MustRegister(met.processed)
+	// OpenMetrics strips _total from counter family names. Use different
+	// stems for the typed counters so they can coexist with the legacy names.
+	prom.MustRegister(counterWithAlias{
+		counter: met.processed,
+		alias:   prometheus.NewDesc("scorer_processed_count", "log_scores processed", []string{"scorer"}, nil),
+	})
 	prom.MustRegister(met.skipped)
 	prom.MustRegister(met.scoreErrorsSkipped)
-	prom.MustRegister(met.errcount)
-	prom.MustRegister(met.runs)
+	prom.MustRegister(counterWithAlias{
+		counter: met.errcount,
+		alias:   prometheus.NewDesc("scorer_errors", "scorer errors", nil, nil),
+	})
+	prom.MustRegister(counterWithAlias{
+		counter: met.runs,
+		alias:   prometheus.NewDesc("scorer_runs", "scorer batches executed", nil, nil),
+	})
 	prom.MustRegister(met.batchTime)
 	prom.MustRegister(met.batchSize)
 	prom.MustRegister(met.deadlocks)
